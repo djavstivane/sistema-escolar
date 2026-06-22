@@ -11,13 +11,13 @@ $message_type = '';
 // Processar ações
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $action = $_POST['action'] ?? '';
-    
+
     if ($action == 'add') {
         $nome_completo = clean_input($_POST['nome_completo']);
         $email = clean_input($_POST['email']);
         $telefone = clean_input($_POST['telefone']);
-        $senha = clean_input($_POST['senha']);
-        
+        $senha = $_POST['senha'];
+
         if (empty($nome_completo) || empty($email) || empty($senha)) {
             $message = 'Por favor, preencha todos os campos obrigatórios.';
             $message_type = 'danger';
@@ -28,23 +28,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // Verificar se email já existe
             $db->query('SELECT id FROM professores WHERE email = :email');
             $db->bind(':email', $email);
-            
+
             if ($db->single()) {
                 $message = 'Este email já está cadastrado.';
                 $message_type = 'danger';
             } else {
                 $senha_hash = hash_password($senha);
-                
-                $db->query('INSERT INTO professores (nome_completo, email, telefone, senha, senha_original) 
-                           VALUES (:nome_completo, :email, :telefone, :senha, :senha_original)');
+
+                $db->query('INSERT INTO professores (nome_completo, email, telefone, senha) 
+                           VALUES (:nome_completo, :email, :telefone, :senha)');
                 $db->bind(':nome_completo', $nome_completo);
                 $db->bind(':email', $email);
                 $db->bind(':telefone', $telefone);
                 $db->bind(':senha', $senha_hash);
-                $db->bind(':senha_original', $senha); // Armazenar senha original criptografada
-                
+
                 if ($db->execute()) {
-                    $message = 'Professor cadastrado com sucesso! Senha: ' . $senha;
+                    // A senha só é mostrada UMA VEZ, neste momento, e nunca mais é recuperável.
+                    $message = 'Professor cadastrado com sucesso! Anote a senha agora, pois não poderá ser consultada novamente: <strong>' . htmlspecialchars($senha) . '</strong>';
                     $message_type = 'success';
                 } else {
                     $message = 'Erro ao cadastrar professor.';
@@ -57,16 +57,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $nome_completo = clean_input($_POST['nome_completo']);
         $email = clean_input($_POST['email']);
         $telefone = clean_input($_POST['telefone']);
-        
+
         if (empty($nome_completo) || empty($email)) {
             $message = 'Por favor, preencha todos os campos obrigatórios.';
             $message_type = 'danger';
         } else {
-            // Verificar se email já existe em outro professor
             $db->query('SELECT id FROM professores WHERE email = :email AND id != :id');
             $db->bind(':email', $email);
             $db->bind(':id', $id);
-            
+
             if ($db->single()) {
                 $message = 'Este email já está cadastrado para outro professor.';
                 $message_type = 'danger';
@@ -76,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $db->bind(':email', $email);
                 $db->bind(':telefone', $telefone);
                 $db->bind(':id', $id);
-                
+
                 if ($db->execute()) {
                     $message = 'Professor atualizado com sucesso!';
                     $message_type = 'success';
@@ -88,8 +87,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
     } elseif ($action == 'reset_password') {
         $id = clean_input($_POST['id']);
-        $nova_senha = clean_input($_POST['nova_senha']);
-        
+        $nova_senha = $_POST['nova_senha'];
+
         if (empty($nova_senha)) {
             $message = 'Por favor, insira a nova senha.';
             $message_type = 'danger';
@@ -98,14 +97,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $message_type = 'danger';
         } else {
             $senha_hash = hash_password($nova_senha);
-            
-            $db->query('UPDATE professores SET senha = :senha, senha_original = :senha_original WHERE id = :id');
+
+            $db->query('UPDATE professores SET senha = :senha WHERE id = :id');
             $db->bind(':senha', $senha_hash);
-            $db->bind(':senha_original', $nova_senha);
             $db->bind(':id', $id);
-            
+
             if ($db->execute()) {
-                $message = 'Senha redefinida com sucesso! Nova senha: ' . $nova_senha;
+                // A nova senha só é mostrada UMA VEZ, neste momento.
+                $message = 'Senha redefinida com sucesso! Anote agora, pois não poderá ser consultada novamente: <strong>' . htmlspecialchars($nova_senha) . '</strong>';
                 $message_type = 'success';
             } else {
                 $message = 'Erro ao redefinir senha.';
@@ -115,11 +114,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     } elseif ($action == 'toggle_status') {
         $id = clean_input($_POST['id']);
         $status = clean_input($_POST['status']);
-        
+
         $db->query('UPDATE professores SET ativo = :status WHERE id = :id');
         $db->bind(':status', $status);
         $db->bind(':id', $id);
-        
+
         if ($db->execute()) {
             $message = 'Status do professor atualizado com sucesso!';
             $message_type = 'success';
@@ -190,7 +189,7 @@ include '../includes/header.php';
                                 <th>Disciplinas</th>
                                 <th>Status</th>
                                 <th>Data Cadastro</th>
-                                <th class="text-center" width="200">Ações</th>
+                                <th class="text-center" width="160">Ações</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -222,11 +221,6 @@ include '../includes/header.php';
                                                     onclick='editarProfessor(<?php echo json_encode($professor); ?>)'
                                                     data-bs-toggle="tooltip" title="Editar">
                                                 <i class="bi bi-pencil"></i>
-                                            </button>
-                                            <button class="btn btn-outline-info" 
-                                                    onclick='verSenha(<?php echo json_encode($professor); ?>)'
-                                                    data-bs-toggle="tooltip" title="Ver Senha">
-                                                <i class="bi bi-key"></i>
                                             </button>
                                             <button class="btn btn-outline-primary" 
                                                     onclick='redefinirSenha(<?php echo json_encode($professor); ?>)'
@@ -263,24 +257,24 @@ include '../includes/header.php';
             <form method="POST" class="needs-validation" novalidate>
                 <div class="modal-body">
                     <input type="hidden" name="action" value="add">
-                    
+
                     <div class="mb-3">
                         <label for="nome_completo" class="form-label">Nome Completo *</label>
                         <input type="text" class="form-control" id="nome_completo" name="nome_completo" required>
                         <div class="invalid-feedback">Por favor, insira o nome completo.</div>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label for="email" class="form-label">Email *</label>
                         <input type="email" class="form-control" id="email" name="email" required>
                         <div class="invalid-feedback">Por favor, insira um email válido.</div>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label for="telefone" class="form-label">Telefone</label>
                         <input type="tel" class="form-control" id="telefone" name="telefone" placeholder="+258 XX XXX XXX">
                     </div>
-                    
+
                     <div class="mb-3">
                         <label for="senha" class="form-label">Senha Inicial *</label>
                         <div class="input-group">
@@ -291,7 +285,7 @@ include '../includes/header.php';
                         </div>
                         <div class="form-text">
                             <i class="bi bi-info-circle me-1"></i>
-                            A senha será armazenada de forma segura e poderá ser visualizada apenas pelo administrador.
+                            A senha será encriptada e mostrada apenas uma vez, após o cadastro. Anote-a com cuidado.
                         </div>
                         <div class="invalid-feedback">Por favor, insira uma senha.</div>
                     </div>
@@ -321,24 +315,24 @@ include '../includes/header.php';
                 <div class="modal-body">
                     <input type="hidden" name="action" value="edit">
                     <input type="hidden" name="id" id="edit_id">
-                    
+
                     <div class="mb-3">
                         <label for="edit_nome_completo" class="form-label">Nome Completo *</label>
                         <input type="text" class="form-control" id="edit_nome_completo" name="nome_completo" required>
                         <div class="invalid-feedback">Por favor, insira o nome completo.</div>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label for="edit_email" class="form-label">Email *</label>
                         <input type="email" class="form-control" id="edit_email" name="email" required>
                         <div class="invalid-feedback">Por favor, insira um email válido.</div>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label for="edit_telefone" class="form-label">Telefone</label>
                         <input type="tel" class="form-control" id="edit_telefone" name="telefone">
                     </div>
-                    
+
                     <div class="alert alert-info">
                         <i class="bi bi-info-circle me-2"></i>
                         Para alterar a senha, use o botão "Redefinir Senha" na lista de professores.
@@ -351,62 +345,6 @@ include '../includes/header.php';
                     </button>
                 </div>
             </form>
-        </div>
-    </div>
-</div>
-
-<!-- Modal Ver Senha -->
-<div class="modal fade" id="verSenhaModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header bg-info text-white">
-                <h5 class="modal-title">
-                    <i class="bi bi-key me-2"></i>Credenciais de Acesso
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div class="alert alert-warning">
-                    <i class="bi bi-exclamation-triangle me-2"></i>
-                    <strong>Atenção:</strong> Estas informações são confidenciais. Use com responsabilidade.
-                </div>
-                
-                <div class="mb-3">
-                    <label class="form-label"><strong>Professor:</strong></label>
-                    <p class="form-control-plaintext" id="senha_professor_nome"></p>
-                </div>
-                
-                <div class="mb-3">
-                    <label class="form-label"><strong>Email:</strong></label>
-                    <div class="input-group">
-                        <input type="text" class="form-control" id="senha_email" readonly>
-                        <button class="btn btn-outline-secondary" type="button" onclick="copiarTexto('senha_email')">
-                            <i class="bi bi-clipboard"></i>
-                        </button>
-                    </div>
-                </div>
-                
-                <div class="mb-3">
-                    <label class="form-label"><strong>Senha:</strong></label>
-                    <div class="input-group">
-                        <input type="password" class="form-control" id="senha_atual" readonly>
-                        <button class="btn btn-outline-secondary" type="button" onclick="toggleSenhaVisibilidade()">
-                            <i class="bi bi-eye" id="senha_icon"></i>
-                        </button>
-                        <button class="btn btn-outline-secondary" type="button" onclick="copiarTexto('senha_atual')">
-                            <i class="bi bi-clipboard"></i>
-                        </button>
-                    </div>
-                </div>
-                
-                <div class="alert alert-info mb-0">
-                    <i class="bi bi-info-circle me-2"></i>
-                    O professor pode usar estas credenciais para acessar o sistema e lançar notas.
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
-            </div>
         </div>
     </div>
 </div>
@@ -425,12 +363,12 @@ include '../includes/header.php';
                 <div class="modal-body">
                     <input type="hidden" name="action" value="reset_password">
                     <input type="hidden" name="id" id="reset_id">
-                    
+
                     <div class="alert alert-warning">
                         <i class="bi bi-exclamation-triangle me-2"></i>
                         Redefinir senha para: <strong id="reset_professor_nome"></strong>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label for="nova_senha" class="form-label">Nova Senha *</label>
                         <div class="input-group">
@@ -442,10 +380,10 @@ include '../includes/header.php';
                         </div>
                         <div class="form-text">Mínimo 6 caracteres</div>
                     </div>
-                    
+
                     <div class="alert alert-info">
                         <i class="bi bi-info-circle me-2"></i>
-                        A nova senha será exibida após a redefinição. Anote e forneça ao professor.
+                        A nova senha só será mostrada uma vez, imediatamente após a redefinição. Anote e forneça ao professor.
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -472,19 +410,8 @@ function editarProfessor(professor) {
     document.getElementById('edit_nome_completo').value = professor.nome_completo;
     document.getElementById('edit_email').value = professor.email;
     document.getElementById('edit_telefone').value = professor.telefone || '';
-    
-    var modal = new bootstrap.Modal(document.getElementById('editarProfessorModal'));
-    modal.show();
-}
 
-function verSenha(professor) {
-    document.getElementById('senha_professor_nome').textContent = professor.nome_completo;
-    document.getElementById('senha_email').value = professor.email;
-    document.getElementById('senha_atual').value = professor.senha_original || 'Senha não disponível';
-    document.getElementById('senha_atual').type = 'password';
-    document.getElementById('senha_icon').className = 'bi bi-eye';
-    
-    var modal = new bootstrap.Modal(document.getElementById('verSenhaModal'));
+    var modal = new bootstrap.Modal(document.getElementById('editarProfessorModal'));
     modal.show();
 }
 
@@ -492,7 +419,7 @@ function redefinirSenha(professor) {
     document.getElementById('reset_id').value = professor.id;
     document.getElementById('reset_professor_nome').textContent = professor.nome_completo;
     document.getElementById('nova_senha').value = '';
-    
+
     var modal = new bootstrap.Modal(document.getElementById('redefinirSenhaModal'));
     modal.show();
 }
@@ -507,13 +434,11 @@ function toggleStatus(id, status) {
 }
 
 function gerarSenha() {
-    const senha = gerarSenhaAleatoria();
-    document.getElementById('senha').value = senha;
+    document.getElementById('senha').value = gerarSenhaAleatoria();
 }
 
 function gerarNovaSenha() {
-    const senha = gerarSenhaAleatoria();
-    document.getElementById('nova_senha').value = senha;
+    document.getElementById('nova_senha').value = gerarSenhaAleatoria();
 }
 
 function gerarSenhaAleatoria() {
@@ -523,34 +448,6 @@ function gerarSenhaAleatoria() {
         senha += chars.charAt(Math.floor(Math.random() * chars.length));
     }
     return senha;
-}
-
-function toggleSenhaVisibilidade() {
-    const senhaInput = document.getElementById('senha_atual');
-    const icon = document.getElementById('senha_icon');
-    
-    if (senhaInput.type === 'password') {
-        senhaInput.type = 'text';
-        icon.className = 'bi bi-eye-slash';
-    } else {
-        senhaInput.type = 'password';
-        icon.className = 'bi bi-eye';
-    }
-}
-
-function copiarTexto(elementId) {
-    const element = document.getElementById(elementId);
-    element.select();
-    element.setSelectionRange(0, 99999);
-    document.execCommand('copy');
-    
-    // Feedback visual
-    const button = event.target.closest('button');
-    const originalHTML = button.innerHTML;
-    button.innerHTML = '<i class="bi bi-check"></i>';
-    setTimeout(() => {
-        button.innerHTML = originalHTML;
-    }, 1500);
 }
 
 // Validação de formulários
